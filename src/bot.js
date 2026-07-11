@@ -25,8 +25,11 @@ Track Amazon.in &amp; Flipkart prices. Commands:
 🟢 You'll also get automatic back-in-stock / out-of-stock alerts.`;
 
 function extractUrl(text) {
-  const m = text.match(/https?:\/\/\S+/);
-  return m ? m[0] : null;
+  // Accept full URLs (https://…) and scheme-less links (amazon.in/…, www.flipkart.com/…),
+  // since Telegram sends what the user typed and people often omit https://.
+  const m = text.match(/https?:\/\/\S+/i) || text.match(/\b(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}\/\S+/i);
+  if (!m) return null;
+  return /^https?:\/\//i.test(m[0]) ? m[0] : 'https://' + m[0];
 }
 
 export async function handleUpdate(update, { alertChatId } = {}) {

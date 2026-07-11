@@ -1,11 +1,14 @@
 import { getUpdates, sendMessage, sendLines, setMyCommands } from './telegram.js';
-import { addProduct, listProducts, removeByCode, setTarget } from './db.js';
+import { addProduct, listProducts, removeByCode, setTarget, setHot, countHot } from './db.js';
 import { getScraper, scrapeWithRetry, siteFromUrl } from './scrapers/index.js';
 import { checkAll, formatPrice, shortName } from './checker.js';
 
 // chatId -> product code awaiting a target-price reply (in-memory; lost on restart,
 // which is fine — the user can always /setprice later).
 const pendingTarget = new Map();
+
+// Soft cap on fast-polled items — keeps request volume safe. Not enforced, just warned.
+const HOT_LIMIT = 10;
 
 const HELP = `👋 <b>Price Tracker</b>
 Track Amazon.in &amp; Flipkart prices. Commands:
@@ -14,6 +17,8 @@ Track Amazon.in &amp; Flipkart prices. Commands:
 /list — show tracked products
 /remove &lt;code&gt; — stop tracking (e.g. /remove AMZ001)
 /setprice &lt;code&gt; &lt;price&gt; — set a target price
+/hot &lt;code&gt; — 🔥 poll this item every couple of minutes
+/unhot &lt;code&gt; — back to the normal slow check
 /check — check all prices right now
 /help — show this message`;
 
@@ -66,7 +71,8 @@ export async function handleUpdate(update, { alertChatId } = {}) {
       const lines = rows.map((p) => {
         const price = p.last_price != null ? formatPrice(p.last_price) : '—';
         const target = p.target_price != null ? `target ${formatPrice(p.target_price)}` : 'any drop';
-        return `<code>${p.code}</code> ${shortName(p.name)}\n   ${price} · ${target}`;
+        const flame = p.hot ? ' 🔥' : '';
+        return `<code>${p.code}</code>${flame} ${shortName(p.name)}\n   ${price} · ${target}`;
       });
       await sendLines(chatId, `📋 <b>Tracked (${rows.length})</b>`, lines);
     } else if (cmd === '/remove') {
@@ -78,6 +84,17 @@ export async function handleUpdate(update, { alertChatId } = {}) {
       const price = parseFloat((rest[1] || '').replace(/[^\d.]/g, ''));
       if (!code || !Number.isFinite(price)) return void (await sendMessage(chatId, '⚠️ Usage: <code>/setprice &lt;code&gt; &lt;price&gt;</code>'));
       await sendMessage(chatId, setTarget(code, price) ? `🎯 Target for <code>${code}</code> set to ${formatPrice(price)}.` : `Not found: <code>${code}</code>`);
+    } else if (cmd === '/hot') {
+      const code = (rest[0] || '').toUpperCase();
+      if (!code) return void (await sendMessage(chatId, '⚠️ Usage: <code>/hot &lt;code&gt;</code> (see /list)'));
+      if (!setHot(code, true)) return void (await sendMessage(chatId, `Not found: <code>${code}</code>`));
+      const n = countHot();
+      const warn = n > HOT_LIMIT ? `\n\n⚠️ ${n} items are hot — beyond ~${HOT_LIMIT} the fast sweep may not finish in time and raises block risk. Consider /unhot on a few.` : '';
+      await sendMessage(chatId, `🔥 <code>${code}</code> is now fast-polled (every couple of minutes).${warn}`);
+    } else if (cmd === '/unhot') {
+      const code = (rest[0] || '').toUpperCase();
+      if (!code) return void (await sendMessage(chatId, '⚠️ Usage: <code>/unhot &lt;code&gt;</code>'));
+      await sendMessage(chatId, setHot(code, false) ? `✅ <code>${code}</code> back to the normal check.` : `Not found: <code>${code}</code>`);
     } else if (cmd === '/check') {
       await sendMessage(chatId, '🔎 Checking all products…');
       const n = await checkAll({ alertChatId });
@@ -104,6 +121,8 @@ const COMMANDS = [
   { command: 'list', description: 'Show tracked products' },
   { command: 'remove', description: 'Stop tracking: /remove AMZ001' },
   { command: 'setprice', description: 'Set target price: /setprice AMZ001 999' },
+  { command: 'hot', description: 'Fast-poll an item: /hot AMZ001' },
+  { command: 'unhot', description: 'Stop fast-polling: /unhot AMZ001' },
   { command: 'check', description: 'Check all prices now' },
   { command: 'help', description: 'Show help' },
 ];

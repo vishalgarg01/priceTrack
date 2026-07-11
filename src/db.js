@@ -19,10 +19,17 @@ CREATE TABLE IF NOT EXISTS products (
   last_price    REAL,
   last_checked  TEXT,
   below_target  INTEGER DEFAULT 0,
+  hot           INTEGER DEFAULT 0,
   added_by      TEXT,
   created_at    TEXT NOT NULL
 );
 `);
+
+// Migration: add `hot` to DBs created before the hot-list feature existed.
+const columns = db.prepare(`PRAGMA table_info(products)`).all().map((c) => c.name);
+if (!columns.includes('hot')) {
+  db.exec(`ALTER TABLE products ADD COLUMN hot INTEGER DEFAULT 0`);
+}
 
 // Short human-facing code shown in Telegram (e.g. AMZ001 / FK002).
 const PREFIX = { amazon: 'AMZ', flipkart: 'FK' };
@@ -47,6 +54,18 @@ export function getByCode(code) {
 
 export function listProducts() {
   return db.prepare(`SELECT * FROM products ORDER BY id`).all();
+}
+
+export function listHotProducts() {
+  return db.prepare(`SELECT * FROM products WHERE hot = 1 ORDER BY id`).all();
+}
+
+export function countHot() {
+  return db.prepare(`SELECT COUNT(*) AS n FROM products WHERE hot = 1`).get().n;
+}
+
+export function setHot(code, hot) {
+  return db.prepare(`UPDATE products SET hot = ? WHERE code = ?`).run(hot ? 1 : 0, code).changes > 0;
 }
 
 export function removeByCode(code) {

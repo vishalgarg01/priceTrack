@@ -1,4 +1,4 @@
-import { listProducts, updatePrice } from './db.js';
+import { listProducts, listHotProducts, updatePrice } from './db.js';
 import { getScraper, scrapeWithRetry } from './scrapers/index.js';
 import { sendMessage } from './telegram.js';
 
@@ -21,10 +21,11 @@ export function shortName(s, n = 72) {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
 }
 
-// Check every tracked product once. Broadcasts an alert to `alertChatId` when a
-// price falls below its target or drops vs the previous run. Returns alert count.
-export async function checkAll({ alertChatId, log = console.log } = {}) {
-  const products = listProducts();
+// Check tracked products once. Broadcasts an alert to `alertChatId` when a price
+// falls below its target or drops vs the previous run. Returns alert count.
+// `onlyHot` restricts the sweep to items flagged for fast polling.
+export async function checkAll({ alertChatId, onlyHot = false, log = console.log } = {}) {
+  const products = onlyHot ? listHotProducts() : listProducts();
   let alerts = 0;
   let seed = 0;
 

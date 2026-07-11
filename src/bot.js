@@ -1,4 +1,4 @@
-import { getUpdates, sendMessage, sendLines } from './telegram.js';
+import { getUpdates, sendMessage, sendLines, setMyCommands } from './telegram.js';
 import { addProduct, listProducts, removeByCode, setTarget } from './db.js';
 import { getScraper, scrapeWithRetry, siteFromUrl } from './scrapers/index.js';
 import { checkAll, formatPrice, shortName } from './checker.js';
@@ -99,7 +99,19 @@ export async function handleUpdate(update, { alertChatId } = {}) {
   }
 }
 
+const COMMANDS = [
+  { command: 'add', description: 'Track a product: /add <url>' },
+  { command: 'list', description: 'Show tracked products' },
+  { command: 'remove', description: 'Stop tracking: /remove AMZ001' },
+  { command: 'setprice', description: 'Set target price: /setprice AMZ001 999' },
+  { command: 'check', description: 'Check all prices now' },
+  { command: 'help', description: 'Show help' },
+];
+
 export async function runBot({ alertChatId } = {}) {
+  // Keep the "/" command menu in sync on every startup (incl. fresh deploys).
+  await setMyCommands(COMMANDS).catch((e) => console.error('setMyCommands failed:', e.message));
+
   let offset = 0;
   // Drop any backlog accumulated while the bot was down.
   const backlog = await getUpdates(-1, 0).catch(() => []);

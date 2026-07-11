@@ -49,3 +49,8 @@ export async function sendLines(chatId, header, lines) {
 export async function getUpdates(offset, timeout = 30) {
   return call('getUpdates', { offset, timeout }, { get: true });
 }
+
+// Register the "/" autocomplete + Menu-button command list shown in Telegram.
+export async function setMyCommands(commands) {
+  return call('setMyCommands', { commands });
+}

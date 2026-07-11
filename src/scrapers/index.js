@@ -7,12 +7,14 @@ export function getScraper(site) {
   return SCRAPERS[site];
 }
 
-// Infer the site from a product URL's hostname.
+// Infer the site from a product URL's hostname — including the official short
+// links (amzn.to / a.co, fkrt.cc / dl.flipkart.com). The scrapers follow the
+// redirect to the real product page, so short links work end-to-end.
 export function siteFromUrl(url) {
   try {
     const host = new URL(url).hostname.toLowerCase();
-    if (host.includes('amazon.')) return 'amazon';
-    if (host.includes('flipkart.')) return 'flipkart';
+    if (host.includes('amazon.') || /^amzn\./.test(host) || host === 'a.co') return 'amazon';
+    if (host.includes('flipkart.') || /^fkrt\./.test(host)) return 'flipkart';
   } catch {
     /* not a URL */
   }

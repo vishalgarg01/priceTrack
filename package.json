@@ -1,0 +1,17 @@
+{
+  "name": "price-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Always-on Telegram bot that tracks Amazon.in/Flipkart prices for a shared family watchlist, with group alerts.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.0",
+    "cheerio": "^1.0.0"
+  }
+}

@@ -1,0 +1,84 @@
+import { listProducts, updatePrice } from './db.js';
+import { getScraper, scrapeWithRetry } from './scrapers/index.js';
+import { sendMessage } from './telegram.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const jitter = (min, max) => Math.floor(min + Math.random() * (max - min));
+
+const SITE_LABEL = { amazon: 'Amazon', flipkart: 'Flipkart' };
+
+export function formatPrice(v) {
+  return '₹' + Number(v).toLocaleString('en-IN');
+}
+
+export function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Trim long product titles (Amazon's run to hundreds of chars) for display.
+export function shortName(s, n = 72) {
+  const t = String(s).trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+}
+
+// Check every tracked product once. Broadcasts an alert to `alertChatId` when a
+// price falls below its target or drops vs the previous run. Returns alert count.
+export async function checkAll({ alertChatId, log = console.log } = {}) {
+  const products = listProducts();
+  let alerts = 0;
+  let seed = 0;
+
+  for (const p of products) {
+    const scraper = getScraper(p.site);
+    if (!scraper) {
+      log(`Skipping ${p.code}: unknown site "${p.site}"`);
+      continue;
+    }
+
+    try {
+      const r = await scrapeWithRetry(scraper, p.url, seed++);
+      if (r.price == null) {
+        log(`⚠️  ${p.code} ${p.name}: could not read price`);
+        continue;
+      }
+
+      const prev = p.last_price;
+      const belowTarget = p.target_price != null && r.price <= p.target_price;
+      const dropped = prev != null && r.price < prev;
+
+      let alert = null;
+      // Below target: alert on first crossing + any further drop (never spam).
+      if (belowTarget && (!p.below_target || r.price < prev)) {
+        alert =
+          `🎯 <b>TARGET HIT: ${SITE_LABEL[p.site] || p.site}</b>\n` +
+          `📦 ${esc(shortName(p.name))}\n` +
+          `🆔 <code>${p.code}</code>\n` +
+          `💰 ${formatPrice(r.price)} (target ${formatPrice(p.target_price)})\n` +
+          `🛒 ${p.url}`;
+      } else if (dropped) {
+        alert =
+          `📉 <b>PRICE DROP: ${SITE_LABEL[p.site] || p.site}</b>\n` +
+          `📦 ${esc(shortName(p.name))}\n` +
+          `🆔 <code>${p.code}</code>\n` +
+          `💰 ${formatPrice(prev)} → ${formatPrice(r.price)}\n` +
+          `🛒 ${p.url}`;
+      }
+
+      updatePrice(p.id, { price: r.price, belowTarget });
+
+      if (alert && alertChatId) {
+        await sendMessage(alertChatId, alert);
+        alerts += 1;
+        await sleep(400);
+      }
+      log(`${p.code} ${p.name}: ${formatPrice(r.price)}${prev != null ? ` (was ${formatPrice(prev)})` : ''}`);
+    } catch (err) {
+      log(`❌ ${p.code} ${p.name}: ${err.message}`);
+    }
+
+    // Polite jittered delay between requests.
+    await sleep(jitter(1500, 4000));
+  }
+
+  return alerts;
+}

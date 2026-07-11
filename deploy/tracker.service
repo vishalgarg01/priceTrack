@@ -1,0 +1,23 @@
+# systemd unit for running the tracker 24/7 on the Oracle VM.
+# Install: sudo cp deploy/tracker.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now tracker
+# Logs:    journalctl -u tracker -f
+#
+# Adjust User/WorkingDirectory if you didn't clone to /home/ubuntu/price-tracker.
+
+[Unit]
+Description=Price Tracker Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/price-tracker
+EnvironmentFile=/home/ubuntu/price-tracker/.env
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

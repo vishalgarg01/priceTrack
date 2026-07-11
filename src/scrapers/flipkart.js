@@ -14,7 +14,9 @@ const PRICE_SELECTORS = [
 const NAME_SELECTORS = ['.VU-ZEz', 'span.B_NuCI', 'h1'];
 
 export async function scrapeFlipkart(url, seed = 0) {
-  const html = await fetchHtml(url, { seed });
+  // Flipkart blocks datacenter IPs — route through the scraping-API proxy when
+  // one is configured (falls back to a direct fetch otherwise).
+  const html = await fetchHtml(url, { seed, proxy: true });
   const $ = cheerio.load(html);
 
   let name = null;

@@ -48,20 +48,19 @@ export async function checkAll({ alertChatId, onlyHot = false, log = console.log
       const dropped = prev != null && r.price < prev;
 
       let alert = null;
-      // Below target: alert on first crossing + any further drop (never spam).
-      if (belowTarget && (!p.below_target || r.price < prev)) {
+      // Alert on EVERY price drop vs the previous check, regardless of target.
+      // If the new price is also at/below the target, flag it as a target hit.
+      if (dropped) {
+        const header = belowTarget
+          ? `🎯 <b>TARGET HIT: ${SITE_LABEL[p.site] || p.site}</b>`
+          : `📉 <b>PRICE DROP: ${SITE_LABEL[p.site] || p.site}</b>`;
+        const targetLine =
+          p.target_price != null ? `\n🎯 target ${formatPrice(p.target_price)}${belowTarget ? ' ✅' : ''}` : '';
         alert =
-          `🎯 <b>TARGET HIT: ${SITE_LABEL[p.site] || p.site}</b>\n` +
+          `${header}\n` +
           `📦 ${esc(shortName(p.name))}\n` +
           `🆔 <code>${p.code}</code>\n` +
-          `💰 ${formatPrice(r.price)} (target ${formatPrice(p.target_price)})\n` +
-          `🛒 ${p.url}`;
-      } else if (dropped) {
-        alert =
-          `📉 <b>PRICE DROP: ${SITE_LABEL[p.site] || p.site}</b>\n` +
-          `📦 ${esc(shortName(p.name))}\n` +
-          `🆔 <code>${p.code}</code>\n` +
-          `💰 ${formatPrice(prev)} → ${formatPrice(r.price)}\n` +
+          `💰 ${formatPrice(prev)} → ${formatPrice(r.price)}${targetLine}\n` +
           `🛒 ${p.url}`;
       }
 

@@ -1,7 +1,7 @@
 import { getUpdates, sendMessage, sendLines, setMyCommands } from './telegram.js';
 import { addProduct, listProducts, removeByCode, setTarget, setHot, countHot } from './db.js';
 import { getScraper, scrapeWithRetry, siteFromUrl } from './scrapers/index.js';
-import { checkAll, formatPrice, shortName } from './checker.js';
+import { checkAll, formatPrice, shortName, esc } from './checker.js';
 
 // chatId -> product code awaiting a target-price reply (in-memory; lost on restart,
 // which is fine — the user can always /setprice later).
@@ -84,7 +84,8 @@ export async function handleUpdate(update, { alertChatId } = {}) {
         const target = p.target_price != null ? `target ${formatPrice(p.target_price)}` : 'any drop';
         const flame = p.hot ? ' 🔥' : '';
         const stock = p.in_stock === 0 ? ' 🔴' : '';
-        return `<code>${p.code}</code>${flame}${stock} ${shortName(p.name)}\n   ${price} · ${target}`;
+        const nameLink = `<a href="${esc(p.url)}">${esc(shortName(p.name))}</a>`;
+        return `<code>${p.code}</code>${flame}${stock} ${nameLink}\n   ${price} · ${target}`;
       });
       await sendLines(chatId, `📋 <b>Tracked (${rows.length})</b>`, lines);
     } else if (cmd === '/remove') {

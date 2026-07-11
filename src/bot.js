@@ -52,7 +52,18 @@ export async function handleUpdate(update, { alertChatId } = {}) {
       if (!site) return void (await sendMessage(chatId, '⚠️ Only Amazon.in and Flipkart URLs are supported.'));
 
       await sendMessage(chatId, '🔎 Fetching…');
-      const r = await scrapeWithRetry(getScraper(site), url, 0);
+      let r;
+      try {
+        r = await scrapeWithRetry(getScraper(site), url, 0);
+      } catch (e) {
+        if (e.blocked) {
+          return void (await sendMessage(
+            chatId,
+            `⚠️ ${site === 'flipkart' ? 'Flipkart' : 'Amazon'} is blocking requests from the server right now (HTTP ${e.status}). This is common for Flipkart from cloud hosts — Amazon works reliably, Flipkart may be intermittent. Try again later.`
+          ));
+        }
+        throw e;
+      }
       if (r.price == null && r.inStock == null) {
         return void (await sendMessage(chatId, '❌ Could not read that page. The link may be invalid or temporarily blocked — try again in a minute.'));
       }

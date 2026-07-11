@@ -17,25 +17,41 @@ export function pickUserAgent(seed = 0) {
 export async function fetchHtml(url, { seed = 0, timeoutMs = 20000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let referer;
+  try {
+    referer = new URL(url).origin + '/';
+  } catch {
+    /* leave undefined */
+  }
   try {
     const res = await fetch(url, {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
         'User-Agent': pickUserAgent(seed),
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
         'Accept-Language': 'en-IN,en;q=0.9',
         'Cache-Control': 'no-cache',
         Pragma: 'no-cache',
         'Upgrade-Insecure-Requests': '1',
+        'sec-ch-ua': '"Chromium";v="125", "Not.A/Brand";v="24"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"Windows"',
         'Sec-Fetch-Dest': 'document',
         'Sec-Fetch-Mode': 'navigate',
         'Sec-Fetch-Site': 'none',
         'Sec-Fetch-User': '?1',
+        ...(referer ? { Referer: referer } : {}),
       },
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status} for ${url}`);
+      // 429/503/529 = rate-limited / blocked (common for datacenter IPs). Mark
+      // it so callers can show a friendly message instead of a raw error.
+      const blocked = [429, 503, 529].includes(res.status);
+      const err = new Error(`HTTP ${res.status} for ${url}`);
+      err.blocked = blocked;
+      err.status = res.status;
+      throw err;
     }
     return await res.text();
   } finally {

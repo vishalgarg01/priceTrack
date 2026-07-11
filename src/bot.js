@@ -20,7 +20,9 @@ Track Amazon.in &amp; Flipkart prices. Commands:
 /hot &lt;code&gt; — 🔥 poll this item every couple of minutes
 /unhot &lt;code&gt; — back to the normal slow check
 /check — check all prices right now
-/help — show this message`;
+/help — show this message
+
+🟢 You'll also get automatic back-in-stock / out-of-stock alerts.`;
 
 function extractUrl(text) {
   const m = text.match(/https?:\/\/\S+/);
@@ -48,14 +50,20 @@ export async function handleUpdate(update, { alertChatId } = {}) {
 
       await sendMessage(chatId, '🔎 Fetching…');
       const r = await scrapeWithRetry(getScraper(site), url, 0);
-      if (r.price == null) {
-        return void (await sendMessage(chatId, '❌ Could not read the price. The link may be invalid or temporarily blocked — try again in a minute.'));
+      if (r.price == null && r.inStock == null) {
+        return void (await sendMessage(chatId, '❌ Could not read that page. The link may be invalid or temporarily blocked — try again in a minute.'));
       }
-      const p = addProduct({ site, url, name: r.name || url, price: r.price, addedBy: from });
+      const p = addProduct({ site, url, name: r.name || url, price: r.price, inStock: r.inStock, addedBy: from });
       pendingTarget.set(chatId, p.code);
+      const statusLine =
+        r.price != null
+          ? `current price ${formatPrice(r.price)}`
+          : r.inStock === false
+            ? 'currently 🔴 out of stock'
+            : 'price unavailable right now';
       await sendMessage(
         chatId,
-        `✅ <b>${shortName(p.name)}</b>\nAdded as <code>${p.code}</code> — current price ${formatPrice(r.price)}\n\nReply with a target price (a number), or /skip to alert on any drop.`
+        `✅ <b>${shortName(p.name)}</b>\nAdded as <code>${p.code}</code> — ${statusLine}\n\nReply with a target price (a number), or /skip to alert on any drop / restock.`
       );
     } else if (cmd === '/skip') {
       const code = pendingTarget.get(chatId);
@@ -72,7 +80,8 @@ export async function handleUpdate(update, { alertChatId } = {}) {
         const price = p.last_price != null ? formatPrice(p.last_price) : '—';
         const target = p.target_price != null ? `target ${formatPrice(p.target_price)}` : 'any drop';
         const flame = p.hot ? ' 🔥' : '';
-        return `<code>${p.code}</code>${flame} ${shortName(p.name)}\n   ${price} · ${target}`;
+        const stock = p.in_stock === 0 ? ' 🔴' : '';
+        return `<code>${p.code}</code>${flame}${stock} ${shortName(p.name)}\n   ${price} · ${target}`;
       });
       await sendLines(chatId, `📋 <b>Tracked (${rows.length})</b>`, lines);
     } else if (cmd === '/remove') {

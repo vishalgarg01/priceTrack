@@ -24,9 +24,24 @@ export async function scrapeAmazon(url, seed = 0) {
 
   const name = $('#productTitle').text().trim() || null;
 
+  let price = null;
   for (const sel of PRICE_SELECTORS) {
-    const price = parsePrice($(sel).first().text());
-    if (price) return { price, name, currency: 'INR' };
+    const p = parsePrice($(sel).first().text());
+    if (p) {
+      price = p;
+      break;
+    }
   }
-  return { price: null, name, currency: 'INR' };
+
+  return { price, name, currency: 'INR', inStock: readStock($, price) };
+}
+
+// Availability → true / false / null (unknown, so the checker won't false-alert).
+function readStock($, price) {
+  const avail = $('#availability').text().toLowerCase().replace(/\s+/g, ' ').trim();
+  if (/unavailable|out of stock|not available/.test(avail)) return false;
+  if (/in stock|left in stock|only \d+ left|usually (dispatched|ships)/.test(avail)) return true;
+  // Fall back to the buy box: an Add-to-Cart / Buy-Now button means purchasable.
+  if ($('#add-to-cart-button').length || $('#buy-now-button').length) return true;
+  return price != null ? true : null;
 }

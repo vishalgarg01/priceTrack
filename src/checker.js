@@ -1,4 +1,4 @@
-import { listProducts, listHotProducts, updatePrice } from './db.js';
+import { listProducts, listHotProducts, updateProduct } from './db.js';
 import { getScraper, scrapeWithRetry } from './scrapers/index.js';
 import { sendMessage } from './telegram.js';
 
@@ -38,40 +38,64 @@ export async function checkAll({ alertChatId, onlyHot = false, log = console.log
 
     try {
       const r = await scrapeWithRetry(scraper, p.url, seed++);
-      if (r.price == null) {
-        log(`⚠️  ${p.code} ${p.name}: could not read price`);
-        continue;
+      const site = SITE_LABEL[p.site] || p.site;
+      const outbound = [];
+
+      // --- stock transition: only when we have a confident reading now AND a
+      // known prior state, so we never alert on the first-ever check. ---
+      if (r.inStock != null && p.in_stock != null && (r.inStock ? 1 : 0) !== p.in_stock) {
+        if (r.inStock) {
+          outbound.push(
+            `🟢 <b>BACK IN STOCK: ${site}</b>\n` +
+              `📦 ${esc(shortName(p.name))}\n` +
+              `🆔 <code>${p.code}</code>\n` +
+              (r.price != null ? `💰 ${formatPrice(r.price)}\n` : '') +
+              `🛒 ${p.url}`
+          );
+        } else {
+          outbound.push(
+            `🔴 <b>OUT OF STOCK: ${site}</b>\n` +
+              `📦 ${esc(shortName(p.name))}\n` +
+              `🆔 <code>${p.code}</code>\n` +
+              `🛒 ${p.url}`
+          );
+        }
       }
 
+      // --- price drop: alert on EVERY drop vs the previous check, regardless of
+      // target. If the new price is also at/below target, flag it as a hit. ---
       const prev = p.last_price;
-      const belowTarget = p.target_price != null && r.price <= p.target_price;
-      const dropped = prev != null && r.price < prev;
-
-      let alert = null;
-      // Alert on EVERY price drop vs the previous check, regardless of target.
-      // If the new price is also at/below the target, flag it as a target hit.
+      const belowTarget = p.target_price != null && r.price != null && r.price <= p.target_price;
+      const dropped = prev != null && r.price != null && r.price < prev;
       if (dropped) {
-        const header = belowTarget
-          ? `🎯 <b>TARGET HIT: ${SITE_LABEL[p.site] || p.site}</b>`
-          : `📉 <b>PRICE DROP: ${SITE_LABEL[p.site] || p.site}</b>`;
+        const header = belowTarget ? `🎯 <b>TARGET HIT: ${site}</b>` : `📉 <b>PRICE DROP: ${site}</b>`;
         const targetLine =
           p.target_price != null ? `\n🎯 target ${formatPrice(p.target_price)}${belowTarget ? ' ✅' : ''}` : '';
-        alert =
+        outbound.push(
           `${header}\n` +
-          `📦 ${esc(shortName(p.name))}\n` +
-          `🆔 <code>${p.code}</code>\n` +
-          `💰 ${formatPrice(prev)} → ${formatPrice(r.price)}${targetLine}\n` +
-          `🛒 ${p.url}`;
+            `📦 ${esc(shortName(p.name))}\n` +
+            `🆔 <code>${p.code}</code>\n` +
+            `💰 ${formatPrice(prev)} → ${formatPrice(r.price)}${targetLine}\n` +
+            `🛒 ${p.url}`
+        );
       }
 
-      updatePrice(p.id, { price: r.price, belowTarget });
+      updateProduct(p.id, { price: r.price, inStock: r.inStock, belowTarget });
 
-      if (alert && alertChatId) {
-        await sendMessage(alertChatId, alert);
-        alerts += 1;
-        await sleep(400);
+      for (const msg of outbound) {
+        if (alertChatId) {
+          await sendMessage(alertChatId, msg);
+          alerts += 1;
+          await sleep(400);
+        }
       }
-      log(`${p.code} ${p.name}: ${formatPrice(r.price)}${prev != null ? ` (was ${formatPrice(prev)})` : ''}`);
+
+      const priceStr = r.price != null ? formatPrice(r.price) : '—';
+      const stockStr = r.inStock == null ? '?' : r.inStock ? 'in stock' : 'OUT';
+      log(
+        `${p.code} ${p.name}: ${priceStr} [${stockStr}]` +
+          (prev != null && r.price != null ? ` (was ${formatPrice(prev)})` : '')
+      );
     } catch (err) {
       log(`❌ ${p.code} ${p.name}: ${err.message}`);
     }

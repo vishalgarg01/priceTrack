@@ -20,28 +20,28 @@ CREATE TABLE IF NOT EXISTS products (
   last_checked  TEXT,
   below_target  INTEGER DEFAULT 0,
   hot           INTEGER DEFAULT 0,
+  in_stock      INTEGER,
   added_by      TEXT,
   created_at    TEXT NOT NULL
 );
 `);
 
-// Migration: add `hot` to DBs created before the hot-list feature existed.
+// Migrations: add columns to DBs created before a feature existed.
 const columns = db.prepare(`PRAGMA table_info(products)`).all().map((c) => c.name);
-if (!columns.includes('hot')) {
-  db.exec(`ALTER TABLE products ADD COLUMN hot INTEGER DEFAULT 0`);
-}
+if (!columns.includes('hot')) db.exec(`ALTER TABLE products ADD COLUMN hot INTEGER DEFAULT 0`);
+if (!columns.includes('in_stock')) db.exec(`ALTER TABLE products ADD COLUMN in_stock INTEGER`);
 
 // Short human-facing code shown in Telegram (e.g. AMZ001 / FK002).
 const PREFIX = { amazon: 'AMZ', flipkart: 'FK' };
 
-export function addProduct({ site, url, name, price, addedBy }) {
+export function addProduct({ site, url, name, price, inStock, addedBy }) {
   const now = new Date().toISOString();
   const info = db
     .prepare(
-      `INSERT INTO products (site, url, name, last_price, last_checked, added_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO products (site, url, name, last_price, in_stock, last_checked, added_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(site, url, name, price ?? null, price != null ? now : null, addedBy, now);
+    .run(site, url, name, price ?? null, inStock == null ? null : inStock ? 1 : 0, price != null ? now : null, addedBy, now);
   const id = info.lastInsertRowid;
   const code = (PREFIX[site] || 'PRD') + String(id).padStart(3, '0');
   db.prepare(`UPDATE products SET code = ? WHERE id = ?`).run(code, id);
@@ -76,10 +76,24 @@ export function setTarget(code, target) {
   return db.prepare(`UPDATE products SET target_price = ? WHERE code = ?`).run(target, code).changes > 0;
 }
 
-export function updatePrice(id, { price, belowTarget }) {
+// COALESCE keeps the existing value when the new one is null — so an
+// out-of-stock scrape (price null) doesn't wipe the last known price, and an
+// unknown stock reading doesn't wipe the last known stock state.
+export function updateProduct(id, { price, inStock, belowTarget }) {
   db.prepare(
-    `UPDATE products SET last_price = ?, last_checked = ?, below_target = ? WHERE id = ?`
-  ).run(price, new Date().toISOString(), belowTarget ? 1 : 0, id);
+    `UPDATE products SET
+       last_price   = COALESCE(?, last_price),
+       in_stock     = COALESCE(?, in_stock),
+       last_checked = ?,
+       below_target = ?
+     WHERE id = ?`
+  ).run(
+    price ?? null,
+    inStock == null ? null : inStock ? 1 : 0,
+    new Date().toISOString(),
+    belowTarget ? 1 : 0,
+    id
+  );
 }
 
 export default db;
